@@ -1,0 +1,158 @@
+"""MewCode Textual App：布局组装 + 事件处理。"""
+
+from textual.app import App, ComposeResult
+
+from mewcode.chat import ChatAgent
+from mewcode.provider.base import StreamEvent
+from mewcode.tui.widgets.footer import Footer
+from mewcode.tui.widgets.header import Header
+from mewcode.tui.widgets.input import ChatInput
+from mewcode.tui.widgets.messages import MessageList
+
+
+class MewCodeApp(App):
+    """MewCode 主应用。"""
+
+    CSS = """
+    Screen {
+        background: #0d1117;
+    }
+
+    Header {
+        dock: top;
+        height: 1;
+        background: #1f6feb;
+        color: #ffffff;
+        padding: 0 1;
+        text-style: bold;
+    }
+
+    Footer {
+        dock: bottom;
+        height: 1;
+        background: #161b22;
+        color: #8b949e;
+        padding: 0 1;
+    }
+
+    MessageList {
+        height: 1fr;
+        background: #161b22;
+        padding: 1 2;
+        border: solid #30363d;
+        overflow-y: scroll;
+        scrollbar-color: #484f58;
+        scrollbar-color-hover: #8b949e;
+        scrollbar-color-active: #58a6ff;
+        scrollbar-background: #0d1117;
+        scrollbar-background-hover: #161b22;
+        scrollbar-size-vertical: 2;
+    }
+
+    ChatInput {
+        dock: bottom;
+        height: 3;
+        background: #161b22;
+        color: #e6edf3;
+        border: solid #30363d;
+        padding: 0 1;
+    }
+
+    ChatInput:focus {
+        border: solid #1f6feb;
+    }
+
+    ChatInput > .input--placeholder {
+        color: #484f58;
+    }
+
+    ChatInput > .input--cursor {
+        color: #58a6ff;
+    }
+    """
+
+    def __init__(self, agent: ChatAgent) -> None:
+        super().__init__()
+        self.agent = agent
+        self._generating = False
+        self._footer: Footer | None = None
+
+    def compose(self) -> ComposeResult:
+        """组装界面布局。"""
+        self._message_list = MessageList(id="messages")
+        self._chat_input = ChatInput(id="chat-input")
+
+        yield Header(model_name=self.agent.current_model)
+        yield self._message_list
+        yield self._chat_input
+        self._footer = Footer()
+        yield self._footer
+
+    def on_mount(self) -> None:
+        """启动完成后的回调。"""
+        self._message_list.add_welcome(
+            "[bold #58a6ff]MewCode[/] — 终端 AI 编程助手\n"
+            "输入问题开始对话，[bold]/exit[/] 退出，[bold]Ctrl+C[/] 中断\n"
+        )
+        self._chat_input.focus()
+
+    async def on_input_submitted(self, event: ChatInput.Submitted) -> None:
+        """用户输入回车后的处理。"""
+        user_text = event.value.strip()
+        if not user_text:
+            return
+
+        # /exit 命令 → 退出
+        if user_text == "/exit":
+            self.exit()
+            return
+
+        # 清空输入框
+        self._chat_input.clear()
+
+        # 禁用输入，显示生成状态
+        self._generating = True
+        self._chat_input.disable()
+        self._footer.set_status("⏳ 正在生成...")
+
+        # 显示用户消息
+        self._message_list.write_user(user_text)
+
+        # 准备 AI 回复区域
+        self._message_list.new_ai_message()
+        has_error = False
+
+        try:
+            async for event in self.agent.send(user_text):
+                if event.kind == "content_delta":
+                    self._message_list.write_ai_delta(event.text)
+                elif event.kind == "thinking_delta":
+                    self._message_list.write_thinking_delta(event.text)
+                elif event.kind == "tool_call_delta":
+                    if event.text:
+                        self._message_list.write_tool_status(event.text)
+                elif event.kind == "done":
+                    pass
+                elif event.kind == "error":
+                    self._message_list.write_error(event.text)
+                    has_error = True
+                    break
+
+        except Exception as exc:
+            self._message_list.write_error(str(exc))
+            has_error = True
+
+        # 完成 AI 消息渲染
+        if not has_error:
+            self._message_list.finish_ai_message()
+
+        # 恢复输入
+        self._generating = False
+        self._chat_input.enable()
+        self._chat_input.focus()
+        self._footer.set_status("")
+
+    def action_interrupt(self) -> None:
+        """Ctrl+C 中断当前生成。"""
+        if self._generating:
+            self.agent.interrupt()

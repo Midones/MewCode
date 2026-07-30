@@ -1,0 +1,35 @@
+# 配置文件（含 API key，不要提交）
+mewcode.yaml
+
+# Claude Code 本地设置
+.claude/settings.local.json
+
+# Python
+__pycache__/
+*.py[cod]
+*.so
+*.egg-info/
+dist/
+build/
+.eggs/
+*.egg
+
+# 虚拟环境
+venv/
+.venv/
+.env/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# 测试临时文件
+test_*.txt
+todo.md
+
+# OS
+.DS_Store
+Thumbs.db

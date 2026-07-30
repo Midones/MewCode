@@ -1,0 +1,25 @@
+# MewCode 配置文件
+# 复制此文件为 mewcode.yaml，填入你的 API key。
+#
+#   cp mewcode.yaml.example mewcode.yaml
+#
+# 支持两种协议：
+#   protocol: openai    — OpenAI 兼容 API（DeepSeek、OpenAI、Ollama 等）
+#   protocol: anthropic — Anthropic API（Claude 系列）
+
+default: deepseek
+
+providers:
+  - name: deepseek
+    protocol: openai
+    model: deepseek-v4-pro
+    base_url: https://api.deepseek.com
+    api_key: your-deepseek-api-key-here
+    thinking: false
+
+  - name: claude
+    protocol: anthropic
+    model: claude-sonnet-4-20250514
+    base_url: https://api.anthropic.com
+    api_key: your-anthropic-api-key-here
+    thinking: true
