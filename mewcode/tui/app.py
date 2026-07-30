@@ -1,6 +1,7 @@
 """MewCode Textual App：布局组装 + 事件处理。"""
 
 from textual.app import App, ComposeResult
+from textual.events import MouseScrollDown, MouseScrollUp
 
 from mewcode.chat import ChatAgent
 from mewcode.provider.base import StreamEvent
@@ -156,3 +157,17 @@ class MewCodeApp(App):
         """Ctrl+C 中断当前生成。"""
         if self._generating:
             self.agent.interrupt()
+
+    def on_mouse_scroll_down(self, event: MouseScrollDown) -> None:
+        """鼠标滚轮向下 → 转发给消息列表。到底部时恢复自动滚动。"""
+        self._message_list.scroll_down()
+        # 如果滚动到了底部，恢复自动滚动
+        if self._message_list.is_vertical_scroll_end:
+            self._message_list.auto_scroll = True
+        event.stop()
+
+    def on_mouse_scroll_up(self, event: MouseScrollUp) -> None:
+        """鼠标滚轮向上 → 暂停自动滚动，让用户自由查看历史。"""
+        self._message_list.auto_scroll = False
+        self._message_list.scroll_up()
+        event.stop()
