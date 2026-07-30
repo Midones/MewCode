@@ -14,6 +14,15 @@ from mewcode.tui.widgets.messages import MessageList
 class MewCodeApp(App):
     """MewCode 主应用。"""
 
+    BINDINGS = [
+        ("pageup", "scroll_page_up", "上翻页"),
+        ("pagedown", "scroll_page_down", "下翻页"),
+        ("home", "scroll_home", "跳到顶部"),
+        ("end", "scroll_end", "跳到底部"),
+        ("ctrl+up", "scroll_up", "上滚一行"),
+        ("ctrl+down", "scroll_down", "下滚一行"),
+    ]
+
     CSS = """
     Screen {
         background: #0d1117;
@@ -157,6 +166,42 @@ class MewCodeApp(App):
         """Ctrl+C 中断当前生成。"""
         if self._generating:
             self.agent.interrupt()
+
+    # ── 键盘滚动 ──────────────────────────────────────────────
+
+    def action_scroll_up(self) -> None:
+        """上滚一行。"""
+        self._message_list.auto_scroll = False
+        self._message_list.scroll_up()
+
+    def action_scroll_down(self) -> None:
+        """下滚一行，到底后恢复自动滚动。"""
+        self._message_list.scroll_down()
+        if self._message_list.is_vertical_scroll_end:
+            self._message_list.auto_scroll = True
+
+    def action_scroll_page_up(self) -> None:
+        """上翻一页。"""
+        self._message_list.auto_scroll = False
+        self._message_list.scroll_page_up()
+
+    def action_scroll_page_down(self) -> None:
+        """下翻一页，到底后恢复自动滚动。"""
+        self._message_list.scroll_page_down()
+        if self._message_list.is_vertical_scroll_end:
+            self._message_list.auto_scroll = True
+
+    def action_scroll_home(self) -> None:
+        """跳到消息顶部。"""
+        self._message_list.auto_scroll = False
+        self._message_list.scroll_home()
+
+    def action_scroll_end(self) -> None:
+        """跳到底部，恢复自动滚动。"""
+        self._message_list.auto_scroll = True
+        self._message_list.scroll_end()
+
+    # ── 鼠标滚动（保留作为后备）────────────────────────────────
 
     def on_mouse_scroll_down(self, event: MouseScrollDown) -> None:
         """鼠标滚轮向下 → 转发给消息列表。到底部时恢复自动滚动。"""
