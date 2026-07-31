@@ -50,6 +50,10 @@ class MewCodeApp(App):
         background: #161b22;
         padding: 1 2;
         border: solid #30363d;
+    }
+
+    MessageList > RichLog {
+        height: 1fr;
         overflow-y: scroll;
         scrollbar-color: #484f58;
         scrollbar-color-hover: #8b949e;
@@ -57,6 +61,20 @@ class MewCodeApp(App):
         scrollbar-background: #0d1117;
         scrollbar-background-hover: #161b22;
         scrollbar-size-vertical: 2;
+    }
+
+    /* 直播 AI 回复区：原地更新的 Markdown，仅在流式期间显示 */
+    MessageList > Markdown {
+        height: auto;
+        max-height: 45%;
+        margin-top: 1;
+        padding: 0 1;
+        border-top: solid #30363d;
+        display: none;
+    }
+
+    MessageList > Markdown.streaming {
+        display: block;
     }
 
     ChatInput {
