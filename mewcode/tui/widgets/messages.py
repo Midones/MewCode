@@ -41,6 +41,11 @@ class MessageList(Vertical):
         """写入欢迎信息到历史。"""
         self._history.write(text)
 
+    def write(self, renderable) -> None:
+        """写入任意内容到历史区（兼容旧 RichLog 接口，供状态提示等使用）。"""
+        self._history.write(renderable)
+        self._follow()
+
     def write_user(self, text: str) -> None:
         """写入用户消息到历史。"""
         panel = Panel(
