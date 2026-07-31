@@ -1,20 +1,22 @@
-"""消息列表 widget：历史（RichLog）+ 当前流式 AI 回复（Markdown 原地更新）。
+"""消息列表 widget：历史（RichLog）+ 当前流式 AI 回复（RichLog 快速流式）。
 
 设计背景：
-旧版把「流式输出的原始文本」直接追加进 RichLog，完成后再追加一份 Markdown 渲染
-Panel —— RichLog 只能追加不能删除，导致同一段 AI 回复被画两遍（拖影）。
+1. 旧版把流式原始文本 + 完成后的 Markdown Panel 都写进同一个 RichLog，
+   RichLog 只能追加不能删除 → 同一段回复画两遍（拖影）。
+2. 曾尝试用 Textual Markdown widget 做直播区原地更新，但其 update() 是
+   异步重型操作（逐 token 重新解析），会互相取消导致流式卡住、大段跳跃。
 
 本方案：
-- 历史内容（欢迎、用户消息、工具状态、已完成的 AI 回复）写入 RichLog，一次一份。
-- 当前正在生成的 AI 回复写入独立 Markdown 组件，用 update() 原地重绘，
-  不重复写入，杜绝拖影，同时保留 Markdown / 代码块高亮。
+- 历史区（RichLog）：欢迎、用户消息、工具状态、已完成的 AI 回复（Markdown Panel）。
+- 直播区（RichLog）：当前流式 AI 回复，快速纯文本追加，实时可见。
+- 完成时：最终 Markdown Panel 一次性写入历史，直播区清空 → 无重复、流式流畅。
 """
 
 from rich.markdown import Markdown as RichMarkdown
 from rich.panel import Panel
 from rich.text import Text
 from textual.containers import Vertical
-from textual.widgets import Markdown, RichLog
+from textual.widgets import RichLog
 
 
 class MessageList(Vertical):
@@ -22,16 +24,16 @@ class MessageList(Vertical):
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
-        # 历史区：可滚动的追加渲染
-        self._history = RichLog(markup=True, wrap=True, highlight=True, auto_scroll=True)
-        # 直播区：当前流式 AI 回复，原地更新
-        self._live = Markdown("")
+        # 历史区：可滚动的追加渲染，已完成消息的 Markdown Panel 在此
+        self._history = RichLog(id="history", markup=True, wrap=True, highlight=True, auto_scroll=True)
+        # 直播区：当前流式 AI 回复，纯文本快速追加
+        self._live = RichLog(id="live", markup=True, wrap=True, auto_scroll=True)
         self._streaming_content = ""
         self._streaming_thinking = ""
         self._auto_scroll = True
 
     def compose(self):
-        """组装子组件：历史 RichLog + 直播 Markdown。"""
+        """组装子组件：历史 RichLog + 直播 RichLog。"""
         yield self._history
         yield self._live
 
@@ -42,7 +44,7 @@ class MessageList(Vertical):
         self._history.write(text)
 
     def write(self, renderable) -> None:
-        """写入任意内容到历史区（兼容旧 RichLog 接口，供状态提示等使用）。"""
+        """写入任意内容到历史区（兼容旧接口，供状态提示等使用）。"""
         self._history.write(renderable)
         self._follow()
 
@@ -59,21 +61,21 @@ class MessageList(Vertical):
         self._follow()
 
     def new_ai_message(self) -> None:
-        """开始新一轮流式 AI 回复（清空缓冲，显示直播区）。"""
+        """开始新一轮流式 AI 回复（清空直播区，显示它）。"""
         self._streaming_content = ""
         self._streaming_thinking = ""
-        self._live.update("")
+        self._live.clear()
         self._live.add_class("streaming")
 
     def write_ai_delta(self, text: str) -> None:
-        """追加 AI 正文增量 → 原地更新直播区。"""
+        """追加 AI 正文增量 → 快速写入直播区。"""
         self._streaming_content += text
-        self._render_live()
+        self._live.write(text, animate=False)
 
     def write_thinking_delta(self, text: str) -> None:
-        """追加思考增量 → 原地更新直播区。"""
+        """追加思考增量 → 快速写入直播区（斜体暗色）。"""
         self._streaming_thinking += text
-        self._render_live()
+        self._live.write(f"[italic #8b949e]{text}[/]", animate=False)
 
     def write_tool_status(self, text: str) -> None:
         """追加工具执行状态到历史。"""
@@ -107,13 +109,13 @@ class MessageList(Vertical):
     def finish_ai_message(self) -> None:
         """AI 回复完成：把最终 Markdown 渲染写入历史，清空直播区。
 
-        流式期间内容只存在于直播区，这里写入历史是唯一一份，无重复。
+        流式期间内容只在直播区，这里写入历史是唯一一份，无重复。
         """
         content = self._streaming_content
         thinking = self._streaming_thinking
         self._streaming_content = ""
         self._streaming_thinking = ""
-        self._live.update("")
+        self._live.clear()
         self._live.remove_class("streaming")
 
         if not content and not thinking:
@@ -150,7 +152,7 @@ class MessageList(Vertical):
         """写入错误消息到历史，清空直播区。"""
         self._streaming_content = ""
         self._streaming_thinking = ""
-        self._live.update("")
+        self._live.clear()
         self._live.remove_class("streaming")
         panel = Panel(
             Text(text, style="bold #f85149"),
@@ -161,18 +163,6 @@ class MessageList(Vertical):
         )
         self._history.write(panel)
         self._follow()
-
-    # ── 直播区渲染 ─────────────────────────────────────────────
-
-    def _render_live(self) -> None:
-        """把累积的思考 + 正文渲染成直播区 Markdown。"""
-        parts = []
-        if self._streaming_thinking:
-            parts.append(f"> **思考**\n\n{self._streaming_thinking}")
-        if self._streaming_content:
-            parts.append(self._streaming_content)
-        self._live.update("\n\n".join(parts))
-        self._live.scroll_end(animate=False)
 
     # ── 滚动（委托给历史区，供 app.py 键盘/鼠标滚动）────────────
 

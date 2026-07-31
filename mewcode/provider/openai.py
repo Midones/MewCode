@@ -103,6 +103,11 @@ class OpenAIProvider(Provider):
                         choice = choices[0]
                         delta = choice.get("delta", {})
 
+                        # 思考增量（DeepSeek 的 reasoning_content 字段）
+                        reasoning = delta.get("reasoning_content", "")
+                        if reasoning:
+                            yield StreamEvent(kind="thinking_delta", text=reasoning)
+
                         # 正文增量
                         content = delta.get("content", "")
                         if content:
