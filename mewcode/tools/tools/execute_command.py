@@ -13,6 +13,7 @@ class ExecuteCommand(Tool):
         "返回 stdout、stderr 和退出码。"
         "如果预期输出很长，可以用管道或重定向控制。"
     )
+    side_effect = True
     parameters = {
         "type": "object",
         "properties": {

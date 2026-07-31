@@ -24,6 +24,11 @@ class AnthropicProvider(Provider):
         """当前模型名。"""
         return self._config.model
 
+    @property
+    def protocol(self) -> str:
+        """协议名。"""
+        return "anthropic"
+
     async def chat_stream(
         self,
         messages: list[Message],
@@ -75,6 +80,7 @@ class AnthropicProvider(Provider):
                 pending_tool: dict | None = None
                 event_type = ""
                 assistant_content = ""
+                token_usage: dict | None = None
 
                 async for line in response.aiter_lines():
                     line = line.strip()
@@ -98,7 +104,16 @@ class AnthropicProvider(Provider):
 
                     event_kind = data.get("type", "")
 
-                    if event_kind == "content_block_start":
+                    if event_kind == "message_start":
+                        # 输入 token 在 message_start 的 message.usage
+                        msg = data.get("message", {})
+                        usage = msg.get("usage", {})
+                        token_usage = {
+                            "input_tokens": usage.get("input_tokens", 0),
+                            "output_tokens": 0,
+                        }
+
+                    elif event_kind == "content_block_start":
                         content_block = data.get("content_block", {})
                         if content_block.get("type") == "tool_use":
                             pending_tool = {
@@ -128,7 +143,14 @@ class AnthropicProvider(Provider):
                                 pending_tool["input_json"] += partial
                             yield StreamEvent(kind="tool_call_delta", text=partial)
 
+                    elif event_kind == "message_delta":
+                        # 输出 token 在 message_delta 的 usage
+                        usage = data.get("usage", {})
+                        if token_usage is not None:
+                            token_usage["output_tokens"] = usage.get("output_tokens", 0)
+
                     elif event_kind == "message_stop":
+                        yield StreamEvent(kind="token_usage", usage=token_usage)
                         if pending_tool is not None:
                             tool_calls = self._finalize_tool(pending_tool)
                             yield StreamEvent(kind="done", tool_calls=tool_calls)
@@ -141,6 +163,7 @@ class AnthropicProvider(Provider):
                         yield StreamEvent(kind="error", text=error_msg)
                         return
 
+        yield StreamEvent(kind="token_usage", usage=token_usage)
         yield StreamEvent(kind="done", text="")
 
     def _build_messages(self, messages: list[Message]) -> list[dict]:

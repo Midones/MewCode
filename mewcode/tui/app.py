@@ -117,6 +117,22 @@ class MewCodeApp(App):
             self.exit()
             return
 
+        # /plan 命令 → 切换计划模式（只放开只读工具）
+        if user_text == "/plan":
+            self._chat_input.clear()
+            self.agent.set_mode(ChatAgent.MODE_PLAN)
+            self._footer.update_mode(ChatAgent.MODE_PLAN)
+            self._message_list.write("[dim #8b949e]已切换到计划模式（只读工具）[/]")
+            return
+
+        # /do 命令 → 切换执行模式（放开全部工具）
+        if user_text == "/do":
+            self._chat_input.clear()
+            self.agent.set_mode(ChatAgent.MODE_DO)
+            self._footer.update_mode(ChatAgent.MODE_DO)
+            self._message_list.write("[dim #8b949e]已切换到执行模式（全部工具）[/]")
+            return
+
         # 清空输入框
         self._chat_input.clear()
 
@@ -141,8 +157,14 @@ class MewCodeApp(App):
                 elif event.kind == "tool_call_delta":
                     if event.text:
                         self._message_list.write_tool_status(event.text)
+                elif event.kind == "progress":
+                    self._message_list.write_progress(
+                        f"第 {event.round}/{event.max_rounds} 轮"
+                    )
+                elif event.kind == "token_usage":
+                    self._message_list.write_usage(event.usage)
                 elif event.kind == "done":
-                    pass
+                    self._message_list.write_stop_reason(event.stop_reason)
                 elif event.kind == "error":
                     self._message_list.write_error(event.text)
                     has_error = True

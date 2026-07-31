@@ -54,6 +54,27 @@ class MessageList(RichLog):
         """追加工具执行状态提示。"""
         self.write(f"\n[dim #d29922]{text}[/]", animate=False)
 
+    def write_progress(self, text: str) -> None:
+        """渲染循环进度（如 第 2/10 轮），暗色。"""
+        self.write(f"\n[dim #484f58]{text}[/]", animate=False)
+
+    def write_usage(self, usage: dict | None) -> None:
+        """渲染 token 用量；usage 为 None 时跳过。"""
+        if not usage:
+            return
+        i = usage.get("input_tokens", 0)
+        o = usage.get("output_tokens", 0)
+        self.write(f"\n[dim #8b949e]↑ {i:,} tokens  ↓ {o:,} tokens[/]", animate=False)
+
+    def write_stop_reason(self, reason: str | None) -> None:
+        """渲染循环停止原因提示（max_rounds / unknown_tool / error）。"""
+        if reason == "max_rounds":
+            self.write("\n[dim #d29922]⚠ 已达到迭代上限，循环停止[/]", animate=False)
+        elif reason == "unknown_tool":
+            self.write("\n[dim #d29922]⚠ 模型连续调用未知工具，循环停止[/]", animate=False)
+        elif reason == "error":
+            self.write("\n[dim #f85149]⚠ 生成出错，循环停止[/]", animate=False)
+
     def finish_ai_message(self) -> None:
         """完成 AI 消息 —— 写入 Markdown 渲染后的 Panel。"""
         if not self._streaming_content and not self._streaming_thinking:

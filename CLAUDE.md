@@ -22,3 +22,5 @@
 | 配置协议 | `openai` / `anthropic` |
 | 配置格式 | YAML，多 provider 列表，`default` 指定默认 |
 | 配置文件位置 | `./mewcode.yaml`（项目根目录） |
+
+每次询问用户选择时，标示出推荐选项

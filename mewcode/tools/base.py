@@ -44,11 +44,14 @@ class Tool(ABC):
         name: 工具名（class-attr），如 "read_file"
         description: 自然语言描述（class-attr），告诉模型何时使用
         parameters: JSON Schema 参数定义（class-attr）
+        side_effect: 是否有副作用（class-attr，默认 False）。
+            决定并发调度（False 可并发执行）与 plan 模式可用性（False 可用）。
     """
 
     name: str = ""
     description: str = ""
     parameters: dict = {}
+    side_effect: bool = False
 
     @abstractmethod
     async def execute(self, params: dict) -> ToolResult:

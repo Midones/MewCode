@@ -12,6 +12,7 @@ class EditFile(Tool):
         "old_string 必须与文件中的原文完全一致（包括缩进、空行等），"
         "且只能匹配到一处，否则报错。"
     )
+    side_effect = True
     parameters = {
         "type": "object",
         "properties": {

@@ -8,6 +8,7 @@ from mewcode.tools.base import Tool, ToolResult
 class WriteFile(Tool):
     name = "write_file"
     description = "创建新文件或覆盖已有文件的内容。"
+    side_effect = True
     parameters = {
         "type": "object",
         "properties": {

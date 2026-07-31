@@ -21,6 +21,11 @@ class OpenAIProvider(Provider):
         """当前模型名。"""
         return self._config.model
 
+    @property
+    def protocol(self) -> str:
+        """协议名。"""
+        return "openai"
+
     async def chat_stream(
         self,
         messages: list[Message],
@@ -39,6 +44,8 @@ class OpenAIProvider(Provider):
             "model": self._config.model,
             "messages": api_messages,
             "stream": True,
+            # 请求流末返回 usage（部分兼容实现不支持时降级为 None）
+            "stream_options": {"include_usage": True},
         }
         if tools:
             body["tools"] = tools
@@ -66,6 +73,7 @@ class OpenAIProvider(Provider):
                 # 工具调用缓冲：{index: {"id": str, "name": str, "arguments": str}}
                 tool_call_buf: dict[int, dict[str, str]] = {}
                 assistant_content = ""
+                token_usage: dict | None = None
 
                 async for line in response.aiter_lines():
                     line = line.strip()
@@ -83,6 +91,13 @@ class OpenAIProvider(Provider):
                         data = json.loads(payload)
                         choices = data.get("choices", [])
                         if not choices:
+                            # 使用量在流末 chunk（choices 为空但含 usage）
+                            usage = data.get("usage")
+                            if usage:
+                                token_usage = {
+                                    "input_tokens": usage.get("prompt_tokens", 0),
+                                    "output_tokens": usage.get("completion_tokens", 0),
+                                }
                             continue
 
                         choice = choices[0]
@@ -117,6 +132,7 @@ class OpenAIProvider(Provider):
                             tool_calls = self._parse_tool_calls(tool_call_buf)
                             if tool_calls:
                                 yield StreamEvent(kind="tool_call_delta", text="")
+                            yield StreamEvent(kind="token_usage", usage=token_usage)
                             yield StreamEvent(kind="done", tool_calls=tool_calls)
                             return
 
@@ -124,6 +140,7 @@ class OpenAIProvider(Provider):
                         continue
 
             # 流结束，纯文本回复
+            yield StreamEvent(kind="token_usage", usage=token_usage)
             yield StreamEvent(kind="done", text="")
 
     def _build_messages(self, messages: list[Message]) -> list[dict]:
