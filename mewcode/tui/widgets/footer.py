@@ -18,15 +18,18 @@ class Footer(Static):
     def set_status(self, text: str) -> None:
         """更新状态文字，传空字符串恢复模式默认提示。"""
         self._status = text
-        self.update(self._compose())
+        self.update(self._build_content())
 
     def update_mode(self, mode: str) -> None:
         """更新模式（do/plan），显示对应提示。"""
         self._mode = mode
-        self.update(self._compose())
+        self.update(self._build_content())
 
-    def _compose(self) -> str:
-        """组合当前状态与模式提示。"""
+    def _build_content(self) -> str:
+        """组合当前状态与模式提示。
+
+        注意：不能命名为 _compose —— Textual 的 Widget 基类已有该内部方法。
+        """
         base = self._PLAN if self._mode == "plan" else self._DEFAULT
         if self._status:
             return f"{self._status}  |  {base}"
