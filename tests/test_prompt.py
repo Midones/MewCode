@@ -121,16 +121,12 @@ def test_executor_attaches_directive():
 
 # ── OpenAI usage 缓存字段 ─────────────────────────────────────
 
-def test_openai_usage_cache():
-    from mewcode.config.schema import ProviderConfig
-    from mewcode.provider import openai as openai_mod
-    from mewcode.provider.openai import OpenAIProvider
+def _make_fake_http(lines):
+    """构造替换 httpx.AsyncClient 的假 client 工厂。
 
-    lines = [
-        'data: {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 20, '
-        '"prompt_cache_hit_tokens": 60, "prompt_cache_miss_tokens": 40}}',
-        "data: [DONE]",
-    ]
+    返回可当作 httpx.AsyncClient 调用的对象（lambda），
+    其 stream() 返回一个 SSE 假响应。
+    """
 
     class FakeResp:
         status_code = 200
@@ -167,12 +163,26 @@ def test_openai_usage_cache():
         def stream(self, method, url, **kw):
             return FakeResp(self._lines)
 
+    return lambda **kw: FakeClient(lines)
+
+
+def test_openai_usage_cache():
+    from mewcode.config.schema import ProviderConfig
+    from mewcode.provider import openai as openai_mod
+    from mewcode.provider.openai import OpenAIProvider
+
+    lines = [
+        'data: {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 20, '
+        '"prompt_cache_hit_tokens": 60, "prompt_cache_miss_tokens": 40}}',
+        "data: [DONE]",
+    ]
+
     async def _run():
         config = ProviderConfig(name="t", protocol="openai", model="m",
                                 base_url="http://x", api_key="k")
         p = OpenAIProvider(config)
         orig = openai_mod.httpx.AsyncClient
-        openai_mod.httpx.AsyncClient = lambda **kw: FakeClient(lines)
+        openai_mod.httpx.AsyncClient = _make_fake_http(lines)
         try:
             usage_ev = None
             async for ev in p.chat_stream([Message(role="user", content="hi")]):
@@ -187,6 +197,83 @@ def test_openai_usage_cache():
 
     asyncio.run(_run())
     print("[PASS] OpenAI usage 提取缓存命中字段")
+
+
+def test_openai_usage_no_cache_degrade():
+    """协议未上报缓存字段时降级：事件照发、不含 cache_read 键、不报错。"""
+    from mewcode.config.schema import ProviderConfig
+    from mewcode.provider import openai as openai_mod
+    from mewcode.provider.openai import OpenAIProvider
+
+    lines = [
+        'data: {"choices": [], "usage": {"prompt_tokens": 100, "completion_tokens": 20}}',
+        "data: [DONE]",
+    ]
+
+    async def _run():
+        config = ProviderConfig(name="t", protocol="openai", model="m",
+                                base_url="http://x", api_key="k")
+        p = OpenAIProvider(config)
+        orig = openai_mod.httpx.AsyncClient
+        openai_mod.httpx.AsyncClient = _make_fake_http(lines)
+        try:
+            usage_ev = None
+            async for ev in p.chat_stream([Message(role="user", content="hi")]):
+                if ev.kind == "token_usage":
+                    usage_ev = ev.usage
+            assert usage_ev is not None, "无缓存字段也应照发 token_usage"
+            assert "cache_read" not in usage_ev
+            assert usage_ev["input_tokens"] == 100
+            assert usage_ev["output_tokens"] == 20
+        finally:
+            openai_mod.httpx.AsyncClient = orig
+
+    asyncio.run(_run())
+    print("[PASS] OpenAI 无缓存字段时降级正常")
+
+
+def test_openai_usage_deepseek_chunk():
+    """DeepSeek 风格：usage 与 finish_reason=stop 在同一 chunk（choices 非空）。
+
+    真实 DeepSeek 流式中 usage 不在空 choices chunk，而在 finish=stop 的 chunk 里，
+    回归锁定 provider 对两种格式都能提取。
+    """
+    from mewcode.config.schema import ProviderConfig
+    from mewcode.provider import openai as openai_mod
+    from mewcode.provider.openai import OpenAIProvider
+
+    lines = [
+        'data: {"choices": [{"delta": {"content": "hi"}, "finish_reason": null}]}',
+        'data: {"choices": [{"delta": {}, "finish_reason": "stop"}], '
+        '"usage": {"prompt_tokens": 396, "completion_tokens": 12, '
+        '"prompt_cache_hit_tokens": 384, "prompt_cache_miss_tokens": 12}}',
+        "data: [DONE]",
+    ]
+
+    async def _run():
+        config = ProviderConfig(name="t", protocol="openai", model="m",
+                                base_url="http://x", api_key="k")
+        p = OpenAIProvider(config)
+        orig = openai_mod.httpx.AsyncClient
+        openai_mod.httpx.AsyncClient = _make_fake_http(lines)
+        try:
+            usage_ev = None
+            text = []
+            async for ev in p.chat_stream([Message(role="user", content="hi")]):
+                if ev.kind == "content_delta":
+                    text.append(ev.text)
+                elif ev.kind == "token_usage":
+                    usage_ev = ev.usage
+            assert "".join(text) == "hi", "文本增量不应被 usage 分支吞掉"
+            assert usage_ev is not None
+            assert usage_ev["cache_read"] == 384
+            assert usage_ev["cache_write"] == 12
+            assert usage_ev["input_tokens"] == 396
+        finally:
+            openai_mod.httpx.AsyncClient = orig
+
+    asyncio.run(_run())
+    print("[PASS] DeepSeek 风格 usage chunk（finish=stop 非空 choices）提取")
 
 
 # ── Anthropic system 提取 + usage 缓存字段 ────────────────────
@@ -227,47 +314,12 @@ def test_anthropic_usage_cache():
         'data: {"type": "message_stop"}',
     ]
 
-    class FakeResp:
-        status_code = 200
-
-        def __init__(self, lines):
-            self._lines = lines
-
-        def aiter_lines(self):
-            async def gen():
-                for l in self._lines:
-                    yield l
-
-            return gen()
-
-        async def aread(self):
-            return b""
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *a):
-            return False
-
-    class FakeClient:
-        def __init__(self, lines):
-            self._lines = lines
-
-        async def __aenter__(self):
-            return self
-
-        async def __aexit__(self, *a):
-            return False
-
-        def stream(self, method, url, **kw):
-            return FakeResp(self._lines)
-
     async def _run():
         config = ProviderConfig(name="t", protocol="anthropic", model="m",
                                 base_url="http://x", api_key="k")
         p = AnthropicProvider(config)
         orig = anthropic_mod.httpx.AsyncClient
-        anthropic_mod.httpx.AsyncClient = lambda **kw: FakeClient(lines)
+        anthropic_mod.httpx.AsyncClient = _make_fake_http(lines)
         try:
             usage_ev = None
             async for ev in p.chat_stream([Message(role="user", content="hi")]):
@@ -283,6 +335,39 @@ def test_anthropic_usage_cache():
 
     asyncio.run(_run())
     print("[PASS] Anthropic usage 提取缓存命中字段")
+
+
+# ── 请求消息顺序（CHK37）──────────────────────────────────────
+
+def test_request_message_order():
+    """真实请求的消息顺序：稳定提示 → 环境信息 → 对话历史 → 动态指令。"""
+    msgs = [
+        Message(role="system", content="## 身份\n稳定提示"),
+        Message(role="system", content="[环境信息] 工作目录: E:/x"),
+        Message(role="user", content="你好"),
+    ]
+    reg = ToolRegistry()
+    ex = AgentExecutor(_DummyProvider(), reg)
+    request = ex._assemble_request(msgs, "plan", 1)
+    roles = [m.role for m in request]
+    assert roles == ["system", "system", "user", "system"], f"实际顺序: {roles}"
+    assert request[0].content.startswith("## 身份")
+    assert request[1].content.startswith("[环境信息]")
+    assert request[-1].content.startswith("[动态指令]")
+    print("[PASS] 请求消息顺序：稳定提示 → 环境信息 → 对话 → 动态指令")
+
+
+class _DummyProvider(Provider):
+    @property
+    def model(self):
+        return "m"
+
+    @property
+    def protocol(self):
+        return "openai"
+
+    async def chat_stream(self, messages, tools=None):
+        yield StreamEvent(kind="done", stop_reason="done")
 
 
 # ── format_usage 三态 ─────────────────────────────────────────
@@ -313,8 +398,11 @@ def main():
     test_directive_frequency()
     test_executor_attaches_directive()
     test_openai_usage_cache()
+    test_openai_usage_no_cache_degrade()
+    test_openai_usage_deepseek_chunk()
     test_anthropic_system_field()
     test_anthropic_usage_cache()
+    test_request_message_order()
     test_format_usage()
     print()
     print("=== v0.4 结构化系统提示全部测试通过 ===")

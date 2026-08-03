@@ -90,21 +90,24 @@ class OpenAIProvider(Provider):
                     try:
                         data = json.loads(payload)
                         choices = data.get("choices", [])
+
+                        # 提取 usage：OpenAI 标准在空 choices 的流末 chunk；
+                        # DeepSeek 在 finish_reason=stop 的 chunk 里（choices 非空）。
+                        usage = data.get("usage")
+                        if usage:
+                            token_usage = {
+                                "input_tokens": usage.get("prompt_tokens", 0),
+                                "output_tokens": usage.get("completion_tokens", 0),
+                            }
+                            # 缓存命中字段（DeepSeek 等自动缓存实现返回）
+                            hit = usage.get("prompt_cache_hit_tokens")
+                            if hit is not None:
+                                token_usage["cache_read"] = hit
+                                token_usage["cache_write"] = usage.get(
+                                    "prompt_cache_miss_tokens", 0
+                                )
+
                         if not choices:
-                            # 使用量在流末 chunk（choices 为空但含 usage）
-                            usage = data.get("usage")
-                            if usage:
-                                token_usage = {
-                                    "input_tokens": usage.get("prompt_tokens", 0),
-                                    "output_tokens": usage.get("completion_tokens", 0),
-                                }
-                                # 缓存命中字段（DeepSeek 等自动缓存实现返回）
-                                hit = usage.get("prompt_cache_hit_tokens")
-                                if hit is not None:
-                                    token_usage["cache_read"] = hit
-                                    token_usage["cache_write"] = usage.get(
-                                        "prompt_cache_miss_tokens", 0
-                                    )
                             continue
 
                         choice = choices[0]
