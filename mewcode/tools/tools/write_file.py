@@ -2,12 +2,13 @@
 
 import os
 
+from mewcode.prompt.modules import RULE_READ_BEFORE_EDIT
 from mewcode.tools.base import Tool, ToolResult
 
 
 class WriteFile(Tool):
     name = "write_file"
-    description = "创建新文件或覆盖已有文件的内容。"
+    description = f"创建新文件或覆盖已有文件的内容。{RULE_READ_BEFORE_EDIT}"
     side_effect = True
     parameters = {
         "type": "object",

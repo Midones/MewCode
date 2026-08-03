@@ -10,6 +10,7 @@ from collections.abc import AsyncIterator
 
 from mewcode.agent.collector import StreamCollector
 from mewcode.agent.scheduler import schedule
+from mewcode.prompt.injection import build_dynamic_directive
 from mewcode.provider.base import Message, Provider, StreamEvent
 from mewcode.tools.base import ToolCall
 from mewcode.tools.registry import ToolRegistry
@@ -71,9 +72,12 @@ class AgentExecutor:
             # 按 provider 协议 + mode 生成工具定义
             tools_schema = self._build_tools_schema(mode)
 
+            # 组装请求消息：历史 + 按频率追加的动态指令（仅作用于请求副本，不进历史）
+            request_messages = self._assemble_request(messages, mode, _round + 1)
+
             # 双路收集：实时透传增量给界面 + 累积完整响应
             collector = StreamCollector(
-                self._provider.chat_stream(messages, tools=tools_schema or None)
+                self._provider.chat_stream(request_messages, tools=tools_schema or None)
             )
             has_error = False
             try:
@@ -156,6 +160,30 @@ class AgentExecutor:
         if self._provider.protocol == "anthropic":
             return self._registry.to_anthropic_schema(mode=mode)
         return self._registry.to_openai_schema(mode=mode)
+
+    def _assemble_request(
+        self,
+        messages: list[Message],
+        mode: str,
+        round_number: int,
+    ) -> list[Message]:
+        """组装单轮请求消息：历史 + 按频率注入的动态指令。
+
+        动态指令追加在末尾（不改变稳定前缀），且只作用于请求副本，
+        不写回历史 `messages`。
+
+        Args:
+            messages: 会话历史
+            mode: 当前模式
+            round_number: 当前轮数（1 起）
+
+        Returns:
+            传给 provider 的请求消息列表
+        """
+        directive = build_dynamic_directive(mode, round_number)
+        if directive is None:
+            return messages
+        return [*messages, directive]
 
     def _assistant_with_tool_calls(
         self,

@@ -19,6 +19,29 @@ from textual.containers import Vertical
 from textual.widgets import RichLog
 
 
+def format_usage(usage: dict | None) -> str | None:
+    """把 token 用量字典格式化为展示文本（含缓存命中时追加）。
+
+    Args:
+        usage: {"input_tokens":..., "output_tokens":...[, "cache_read":..., "cache_write":...]}
+            或 None
+
+    Returns:
+        展示文本；usage 为空时返回 None
+    """
+    if not usage:
+        return None
+    text = (
+        f"↑ {usage.get('input_tokens', 0):,} tokens  "
+        f"↓ {usage.get('output_tokens', 0):,} tokens"
+    )
+    if "cache_read" in usage:
+        text += (
+            f"  ·  缓存命中 {usage['cache_read']:,} / 写入 {usage['cache_write']:,}"
+        )
+    return text
+
+
 class MessageList(Vertical):
     """对话消息列表：历史区 + 直播 AI 回复区。"""
 
@@ -89,11 +112,10 @@ class MessageList(Vertical):
 
     def write_usage(self, usage: dict | None) -> None:
         """追加 token 用量到历史；usage 为 None 时跳过。"""
-        if not usage:
+        text = format_usage(usage)
+        if not text:
             return
-        i = usage.get("input_tokens", 0)
-        o = usage.get("output_tokens", 0)
-        self._history.write(f"\n[dim #8b949e]↑ {i:,} tokens  ↓ {o:,} tokens[/]")
+        self._history.write(f"\n[dim #8b949e]{text}[/]")
         self._follow()
 
     def write_stop_reason(self, reason: str | None) -> None:

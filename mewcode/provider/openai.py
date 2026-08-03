@@ -98,6 +98,13 @@ class OpenAIProvider(Provider):
                                     "input_tokens": usage.get("prompt_tokens", 0),
                                     "output_tokens": usage.get("completion_tokens", 0),
                                 }
+                                # 缓存命中字段（DeepSeek 等自动缓存实现返回）
+                                hit = usage.get("prompt_cache_hit_tokens")
+                                if hit is not None:
+                                    token_usage["cache_read"] = hit
+                                    token_usage["cache_write"] = usage.get(
+                                        "prompt_cache_miss_tokens", 0
+                                    )
                             continue
 
                         choice = choices[0]

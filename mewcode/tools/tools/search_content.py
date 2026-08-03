@@ -21,7 +21,7 @@ class SearchContent(Tool):
     name = "search_content"
     description = (
         "用正则表达式搜索文件内容。逐行匹配，返回 文件路径:行号:内容。"
-        "会自动跳过二进制文件。"
+        "会自动跳过二进制文件。本工具是搜索文件内容的专用工具。"
     )
     parameters = {
         "type": "object",

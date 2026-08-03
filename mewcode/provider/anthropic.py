@@ -38,7 +38,7 @@ class AnthropicProvider(Provider):
 
         对接 Anthropic Messages API 流式端点，支持 tool_use 解析。
         """
-        system_prompt = "你是一个有用的 AI 助手。"
+        system_prompt = self._build_system_prompt(messages)
         anthropic_messages = self._build_messages(messages)
 
         body: dict = {
@@ -112,6 +112,13 @@ class AnthropicProvider(Provider):
                             "input_tokens": usage.get("input_tokens", 0),
                             "output_tokens": 0,
                         }
+                        # 缓存命中字段（cache_read_input_tokens / cache_creation_input_tokens）
+                        cr = usage.get("cache_read_input_tokens")
+                        if cr is not None:
+                            token_usage["cache_read"] = cr
+                            token_usage["cache_write"] = usage.get(
+                                "cache_creation_input_tokens", 0
+                            )
 
                     elif event_kind == "content_block_start":
                         content_block = data.get("content_block", {})
@@ -166,15 +173,25 @@ class AnthropicProvider(Provider):
         yield StreamEvent(kind="token_usage", usage=token_usage)
         yield StreamEvent(kind="done", text="")
 
+    def _build_system_prompt(self, messages: list[Message]) -> str:
+        """从 system 角色消息提取稳定系统提示、环境信息与动态指令。
+
+        无 system 消息时保留默认兜底文案（独立使用 Anthropic provider 的场景）。
+        """
+        parts = [m.content for m in messages if m.role == "system" and m.content]
+        if not parts:
+            return "你是一个有用的 AI 助手。"
+        return "\n\n".join(parts)
+
     def _build_messages(self, messages: list[Message]) -> list[dict]:
         """将内部 Message 列表转为 Anthropic API 消息格式。
 
         Anthropic 使用 content 列表（text block / tool_use block / tool_result block），
-        而非独立的 tool 角色。
+        而非独立的 tool 角色。system 角色消息已被提取到 system 字段，这里排除。
         """
         result = []
         for m in messages:
-            if m.role == "user" or m.role == "system":
+            if m.role == "user":
                 result.append({"role": "user", "content": m.content or ""})
 
             elif m.role == "assistant":

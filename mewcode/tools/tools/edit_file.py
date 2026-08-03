@@ -2,6 +2,7 @@
 
 import os
 
+from mewcode.prompt.modules import RULE_READ_BEFORE_EDIT
 from mewcode.tools.base import Tool, ToolResult
 
 
@@ -11,6 +12,7 @@ class EditFile(Tool):
         "用精确匹配替换的方式修改文件内容。"
         "old_string 必须与文件中的原文完全一致（包括缩进、空行等），"
         "且只能匹配到一处，否则报错。"
+        f"{RULE_READ_BEFORE_EDIT}"
     )
     side_effect = True
     parameters = {

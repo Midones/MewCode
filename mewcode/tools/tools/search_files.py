@@ -10,7 +10,7 @@ class SearchFiles(Tool):
     name = "search_files"
     description = (
         "按 glob 模式搜索文件。支持递归匹配（** 匹配多级目录）。"
-        "返回匹配的文件路径列表。"
+        "返回匹配的文件路径列表。本工具是搜索文件的专用工具。"
     )
     parameters = {
         "type": "object",

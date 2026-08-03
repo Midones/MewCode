@@ -4,10 +4,15 @@
 """
 
 import asyncio
+import os
+import platform
 from collections.abc import AsyncIterator
 
 from mewcode.agent import AgentExecutor
 from mewcode.config.schema import AppConfig
+from mewcode.prompt.builder import SystemPromptBuilder
+from mewcode.prompt.injection import build_env_message
+from mewcode.prompt.modules import MODULES
 from mewcode.provider import Message, Provider, StreamEvent, create_provider
 from mewcode.tools.registry import ToolRegistry
 
@@ -40,7 +45,18 @@ class ChatAgent:
         self._provider: Provider = create_provider(provider_config)
         self._provider_name = provider_config.name
         self._registry = registry
-        self._messages: list[Message] = []
+        # 预置系统提示头部：稳定系统提示 + 环境信息（均为 system 消息，会话内字节不变）
+        builder = SystemPromptBuilder()
+        for m in MODULES:
+            builder.add_module(m["name"], m["content"])
+        self._messages: list[Message] = [
+            Message(role="system", content=builder.build()),
+            build_env_message(
+                cwd=os.getcwd(),
+                platform=platform.system(),
+                model=f"{provider_config.name}/{self._provider.model}",
+            ),
+        ]
         self._mode = self.MODE_DO
         self._executor = AgentExecutor(self._provider, registry)
         self._task: asyncio.Task | None = None

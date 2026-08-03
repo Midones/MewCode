@@ -2,6 +2,7 @@
 
 import os
 
+from mewcode.prompt.modules import RULE_PREFER_DEDICATED_TOOLS
 from mewcode.tools.base import Tool, ToolResult
 
 
@@ -10,6 +11,7 @@ class ReadFile(Tool):
     description = (
         "读取指定文件的内容。支持通过 offset 和 limit 参数（尤其适合处理长文件），"
         "但建议一次性读取整个文件，不要分批读取。"
+        f"{RULE_PREFER_DEDICATED_TOOLS}"
     )
     parameters = {
         "type": "object",
